@@ -41,6 +41,8 @@
   // Dirección del backend (implementación /exec del agendador). No es secreta: ya va en los correos.
   var API = 'https://script.google.com/macros/s/AKfycbzz89un8LzDVrjA2wnPwZou3kMeUtQ6GqKPFJHDVahzMePgMbn-4eqOGWoVYbDAehOaLQ/exec';
   var app = document.getElementById('app');
+  // Si se abre otro enlace en la misma pestaña (solo cambia lo que va después de "#"), se recarga.
+  window.addEventListener('hashchange', function () { location.reload(); });
 
   // Los datos del enlace van después de "#": el navegador no los envía a este sitio.
   // Se guardan en la sesión y se quitan de la barra de direcciones.
