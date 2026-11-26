@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Consultorio Jurídico UMNG</title>
+<style>
+  :root{--navy:#1f3a6e;--green:#1b7f4b;--red:#a33;--text:#2a2f3a;--muted:#5b6475;--line:#dfe3ec;--bg:#f1f3f7}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:Arial,Helvetica,sans-serif;background:var(--bg);color:var(--text);line-height:1.55}
+  .card{max-width:520px;margin:24px auto;background:#fff;border:1px solid var(--line);border-radius:14px;overflow:hidden}
+  .head{background:var(--navy);color:#fff;padding:16px 22px}
+  .head small{display:block;font-size:11px;letter-spacing:.08em;text-transform:uppercase;opacity:.8}
+  .head b{font-size:19px}
+  .body{padding:24px 22px}
+  h1{font-size:22px;margin:0 0 10px}
+  .ok{color:var(--green)} .err{color:var(--red)}
+  .btn{display:block;width:100%;border:0;border-radius:10px;padding:16px;font-size:17px;font-weight:700;color:#fff;background:var(--green);cursor:pointer}
+  .btn.navy{background:var(--navy)}
+  .btn[disabled]{opacity:.6;cursor:wait}
+  label{display:block;font-size:14px;margin-bottom:12px}
+  input,select{display:block;width:100%;padding:11px;margin-top:4px;border:1px solid #c5ccda;border-radius:8px;font-size:16px}
+  .legal{background:#f6f8fc;border:1px solid var(--line);border-radius:8px;padding:12px;font-size:13px;white-space:pre-wrap;max-height:240px;overflow:auto;margin-bottom:12px}
+  .check{display:flex;gap:10px;align-items:flex-start}
+  .check input{width:auto;margin-top:3px}
+  .msg{font-size:14px;color:var(--red);min-height:1em}
+  .spin{display:inline-block;width:18px;height:18px;border:3px solid #c5ccda;border-top-color:var(--navy);border-radius:50%;animation:s 1s linear infinite;vertical-align:-3px;margin-right:8px}
+  @keyframes s{to{transform:rotate(360deg)}}
+  a{color:var(--navy)}
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="head"><small>Universidad Militar Nueva Granada</small><b>Consultorio Jurídico UMNG</b></div>
+  <div class="body" id="app"><p><span class="spin"></span>Cargando…</p></div>
+</div>
+<script>
+(function () {
+  // Dirección del backend (implementación /exec del agendador). No es secreta: ya va en los correos.
+  var API = 'https://script.google.com/macros/s/AKfycbzz89un8LzDVrjA2wnPwZou3kMeUtQ6GqKPFJHDVahzMePgMbn-4eqOGWoVYbDAehOaLQ/exec';
+  var app = document.getElementById('app');
+
+  // Los datos del enlace van después de "#": el navegador no los envía a este sitio.
+  // Se guardan en la sesión y se quitan de la barra de direcciones.
+  var raw = location.hash.slice(1);
+  try {
+    if (raw) { sessionStorage.setItem('umng', raw); history.replaceState(null, '', location.pathname); }
+    else raw = sessionStorage.getItem('umng') || '';
+  } catch (_) {}
+  var parts = raw.split('&'), modo = parts.shift(), P = {};
+  parts.forEach(function (kv) { var i = kv.indexOf('='); if (i > 0) P[kv.slice(0, i)] = decodeURIComponent(kv.slice(i + 1)); });
+
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+  function show(html) { app.innerHTML = html; }
+  function fin(ok, titulo, html) { show('<h1 class="' + (ok ? 'ok' : 'err') + '">' + esc(titulo) + '</h1>' + html); try { sessionStorage.removeItem('umng'); } catch (_) {} }
+
+  // Llama al backend con text/plain y sin credenciales: no usa ninguna cuenta de Google del navegador.
+  function llamar(datos) {
+    datos.pub = 1;
+    return new Promise(function (ok, mal) {
+      var listo = false, t = setTimeout(function () { if (!listo) { listo = true; mal(new Error('tiempo')); } }, 30000);
+      fetch(API, { method: 'POST', body: JSON.stringify(datos), credentials: 'omit', redirect: 'follow' })
+        .then(function (r) { return r.json(); })
+        .then(function (j) { if (!listo) { listo = true; clearTimeout(t); ok(j); } })
+        .catch(function (e) { if (!listo) { listo = true; clearTimeout(t); mal(e); } });
+    });
+  }
+  var ERROR_RED = 'No pudimos comunicarnos con el consultorio. Revise su conexión a internet e intente de nuevo.';
+
+  function reprogramar(url) { return url ? '<p>Si no puede asistir, por favor reprograme con el <a href="' + esc(url) + '" rel="noopener">formulario de solicitud de agendamiento</a>.</p>' : ''; }
+
+  /* ---------- Confirmación de asistencia ---------- */
+  function pantallaConfirmar() {
+    show('<h1>Confirme su asistencia</h1><p>Pulse el botón para confirmar que asistirá a su cita.</p>' +
+         '<button class="btn" id="b">Confirmar mi asistencia</button><p class="msg" id="m"></p>');
+    var b = document.getElementById('b'), m = document.getElementById('m');
+    b.onclick = function () {
+      b.disabled = true; m.textContent = ''; b.innerHTML = '<span class="spin"></span>Confirmando…';
+      llamar({ action: 'confirmar', id: P.id, k: P.k, t: P.t }).then(function (r) {
+        if (r && r.ok) return fin(true, '¡Asistencia confirmada!', '<p>Gracias. Su cita del <b>' + esc(r.cita) + '</b> quedó confirmada.</p>' + reprogramar(r.reprogramar));
+        if (r && r.estado === 'OCUPADO') { b.disabled = false; b.textContent = 'Confirmar mi asistencia'; m.textContent = r.message; return; }
+        fin(false, r && r.estado === 'CANCELADA' ? 'Cita cancelada' : 'No se pudo confirmar', '<p>' + esc(r && r.message || 'Enlace no válido.') + '</p>' + reprogramar(r && r.reprogramar));
+      }).catch(function () { b.disabled = false; b.textContent = 'Confirmar mi asistencia'; m.textContent = ERROR_RED; });
+    };
+  }
+
+  /* ---------- Autorización del acompañante ---------- */
+  function pantallaAcompanante() {
+    var base = { id: P.id, k: P.k, n: P.n, e: P.e, t: P.t };
+    llamar(Object.assign({ action: 'acompananteInfo' }, base)).then(function (r) {
+      if (!r || !r.ok) return fin(false, 'No se puede continuar', '<p>' + esc(r && r.message || 'Enlace no válido.') + '</p>');
+      if (r.yaAutorizado) return fin(true, 'Autorización ya registrada', '<p>Su autorización ya fue registrada. No tiene que hacer nada más.</p>');
+      var opts = (r.tipos || []).map(function (t) { return '<option>' + esc(t) + '</option>'; }).join('');
+      show('<h1>Autorización de acompañante</h1>' +
+        '<p>Va a acompañar a una persona en una asesoría presencial el <b>' + esc(r.cita) + '</b>. Complete sus datos para habilitar su ingreso.</p>' +
+        '<label>Nombre completo<input id="nombre" maxlength="120" autocomplete="name"></label>' +
+        '<label>Tipo de documento<select id="tipo">' + opts + '</select></label>' +
+        '<label>Número de documento<input id="ced" inputmode="numeric" maxlength="11" autocomplete="off"></label>' +
+        '<label>Correo electrónico<input id="correo" type="email" maxlength="120" autocomplete="email"></label>' +
+        '<div class="legal">' + esc(r.consentimiento) + '</div>' +
+        '<label class="check"><input type="checkbox" id="acepta"><span>Acepto el tratamiento de mis datos personales.</span></label>' +
+        '<button class="btn navy" id="b">Autorizar</button><p class="msg" id="m"></p>');
+      var b = document.getElementById('b'), m = document.getElementById('m');
+      b.onclick = function () {
+        var v = function (id) { return document.getElementById(id).value; };
+        b.disabled = true; m.textContent = ''; b.innerHTML = '<span class="spin"></span>Registrando…';
+        llamar(Object.assign({ action: 'acompananteAutorizar', nombre: v('nombre'), tipoDoc: v('tipo'), cedula: v('ced'), correo: v('correo'), acepta: document.getElementById('acepta').checked }, base))
+          .then(function (x) {
+            if (x && x.ok) return fin(true, '¡Autorización registrada!', '<p>Ya quedó habilitado su ingreso. Recuerde llevar su documento de identidad.</p>');
+            b.disabled = false; b.textContent = 'Autorizar'; m.textContent = (x && x.message) || 'No se pudo registrar.';
+          }).catch(function () { b.disabled = false; b.textContent = 'Autorizar'; m.textContent = ERROR_RED; });
+      };
+    }).catch(function () { fin(false, 'Sin conexión', '<p>' + ERROR_RED + '</p><p><a href="">Reintentar</a></p>'); });
+  }
+
+  if (modo === 'c' && P.id && P.k && P.t) pantallaConfirmar();
+  else if (modo === 'a' && P.id && P.k && P.n && P.e && P.t) pantallaAcompanante();
+  else fin(false, 'Enlace incompleto', '<p>Abra de nuevo el enlace que le llegó por correo. Si el problema continúa, comuníquese con el consultorio.</p>');
+})();
+</script>
+</body>
+</html>
